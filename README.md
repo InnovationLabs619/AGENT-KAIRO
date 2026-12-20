@@ -1,4 +1,4 @@
-# CodeInterviewAssist
+# AGENT KAIRO
 
 > ## ⚠️ IMPORTANT NOTICE TO THE COMMUNITY ⚠️
 > 
