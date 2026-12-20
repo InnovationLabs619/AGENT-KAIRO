@@ -1,0 +1,309 @@
+import { spawn, ChildProcessWithoutNullStreams } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import readline from "node:readline"
+import axios from "axios"
+import { configHelper } from "./ConfigHelper"
+
+type PendingRequest = {
+  resolve: (text: string) => void
+  reject: (err: Error) => void
+}
+
+export class AudioHelper {
+  private worker: ChildProcessWithoutNullStreams | null = null
+  private ready = false
+  private readyPromise: Promise<void> | null = null
+  private pending = new Map<string, PendingRequest>()
+  private counter = 0
+
+  private getWorkerScriptPath(): string {
+    const devPath = path.join(process.cwd(), "electron", "whisper_worker.py")
+    if (fs.existsSync(devPath)) return devPath
+    return path.join(__dirname, "..", "electron", "whisper_worker.py")
+  }
+
+  public async startWorker(onStatus?: (status: { state: string; message?: string }) => void): Promise<void> {
+    if (this.worker && this.ready) {
+      onStatus?.({ state: "ready", message: "faster-whisper is ready" })
+      return
+    }
+    if (this.readyPromise) {
+      return this.readyPromise
+    }
+
+    onStatus?.({ state: "loading", message: "Loading faster-whisper model..." })
+
+    const scriptPath = this.getWorkerScriptPath()
+    if (!fs.existsSync(scriptPath)) {
+      throw new Error(`Whisper worker script not found at ${scriptPath}`)
+    }
+
+    this.readyPromise = new Promise<void>((resolve, reject) => {
+      const child = spawn("python", [scriptPath], {
+        stdio: ["pipe", "pipe", "pipe"],
+        env: { ...process.env }
+      })
+      this.worker = child
+
+      const rl = readline.createInterface({ input: child.stdout })
+
+      rl.on("line", (line) => {
+        try {
+          const msg = JSON.parse(line)
+          if (msg.type === "ready") {
+            this.ready = true
+            onStatus?.({ state: "ready", message: `faster-whisper ready (${msg.model} on ${msg.device})` })
+            resolve()
+          } else if (msg.type === "transcript" && msg.id) {
+            const req = this.pending.get(msg.id)
+            if (req) {
+              this.pending.delete(msg.id)
+              req.resolve(msg.text || "")
+            }
+          } else if (msg.type === "error") {
+            if (msg.id && this.pending.has(msg.id)) {
+              const req = this.pending.get(msg.id)!
+              this.pending.delete(msg.id)
+              req.reject(new Error(msg.message || "Transcription error"))
+            } else if (!this.ready) {
+              onStatus?.({ state: "error", message: msg.message || "Whisper worker error" })
+              reject(new Error(msg.message || "Whisper worker failed to start"))
+            } else {
+              onStatus?.({ state: "error", message: msg.message })
+            }
+          }
+        } catch (err) {
+          console.error("Failed to parse whisper worker output:", line, err)
+        }
+      })
+
+      child.stderr.on("data", (chunk) => {
+        console.warn("[whisper_worker stderr]:", chunk.toString())
+      })
+
+      child.on("close", (code) => {
+        this.ready = false
+        this.worker = null
+        this.readyPromise = null
+        for (const [, req] of this.pending) {
+          req.reject(new Error(`Whisper worker exited with code ${code}`))
+        }
+        this.pending.clear()
+        onStatus?.({ state: "stopped", message: "Whisper worker stopped" })
+      })
+
+      child.on("error", (err) => {
+        this.ready = false
+        this.worker = null
+        this.readyPromise = null
+        onStatus?.({ state: "error", message: err.message })
+        reject(err)
+      })
+    })
+
+    return this.readyPromise
+  }
+
+  public stopWorker(): void {
+    if (this.worker) {
+      try {
+        this.worker.stdin.write(JSON.stringify({ type: "quit" }) + "\n")
+      } catch {
+        // ignore
+      }
+      setTimeout(() => {
+        if (this.worker) {
+          this.worker.kill()
+          this.worker = null
+        }
+      }, 500)
+    }
+    this.ready = false
+    this.readyPromise = null
+  }
+
+  public async transcribeChunk(base64Audio: string, mimeType = "audio/webm"): Promise<string> {
+    if (!this.worker || !this.ready) {
+      await this.startWorker()
+    }
+    if (!this.worker) {
+      throw new Error("Whisper worker is not running")
+    }
+
+    const ext = mimeType.includes("wav") ? "wav" : mimeType.includes("ogg") ? "ogg" : "webm"
+    const tempFile = path.join(os.tmpdir(), `live_audio_${Date.now()}_${++this.counter}.${ext}`)
+    const buffer = Buffer.from(base64Audio, "base64")
+    await fs.promises.writeFile(tempFile, buffer)
+
+    const id = String(this.counter)
+    return new Promise<string>((resolve, reject) => {
+      this.pending.set(id, {
+        resolve: (text) => {
+          fs.promises.unlink(tempFile).catch(() => {})
+          resolve(text)
+        },
+        reject: (err) => {
+          fs.promises.unlink(tempFile).catch(() => {})
+          reject(err)
+        }
+      })
+
+      try {
+        this.worker!.stdin.write(JSON.stringify({ type: "transcribe", id, audio_path: tempFile }) + "\n")
+      } catch (err: any) {
+        this.pending.delete(id)
+        fs.promises.unlink(tempFile).catch(() => {})
+        reject(err)
+      }
+    })
+  }
+
+  public async generateLiveAnswer(question: string, context?: string): Promise<string> {
+    const config = configHelper.loadConfig()
+    if (!config.apiKey) {
+      throw new Error("API key not configured. Please add your API key in Settings.")
+    }
+
+    const systemPrompt =
+      `You are a concise, real-time interview assistant. ` +
+      `Answer in short, clear, easy-to-read bullet points (use simple "- " bullets). ` +
+      `Do NOT use any markdown formatting or unwanted symbols: no **, no ###, no | tables, no --- dividers, no backticks. ` +
+      `Start with a 1-sentence direct summary, then give 4 to 6 short key points in plain English. ` +
+      `Preferred coding language (only if code is asked): ${config.language || "python"}.`
+
+    const userPrompt = context
+      ? `Recent context:\n${context}\n\nLatest question/statement:\n${question}`
+      : `Interview question/statement:\n${question}`
+
+    if (config.apiProvider === "openai") {
+      const response = await axios.post(
+        "https://api.openai.com/v1/chat/completions",
+        {
+          model: config.solutionModel || "gpt-4o-mini",
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt }
+          ],
+          temperature: 0.3,
+          max_tokens: 800
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${config.apiKey}`,
+            "Content-Type": "application/json"
+          }
+        }
+      )
+      return response.data.choices?.[0]?.message?.content?.trim() || "No answer generated."
+    }
+
+    if (config.apiProvider === "anthropic") {
+      const response = await axios.post(
+        "https://api.anthropic.com/v1/messages",
+        {
+          model: config.solutionModel || "claude-3-5-sonnet-20241022",
+          max_tokens: 800,
+          system: systemPrompt,
+          messages: [{ role: "user", content: userPrompt }]
+        },
+        {
+          headers: {
+            "x-api-key": config.apiKey,
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json"
+          }
+        }
+      )
+      return response.data.content?.[0]?.text?.trim() || "No answer generated."
+    }
+
+    // Default: Gemini (dynamically discover available models if configured model fails)
+    const tryGeminiModel = async (modelName: string): Promise<string> => {
+      const normalized = modelName.replace(/^models\//, "")
+      const response = await axios.post(
+        `https://generativelanguage.googleapis.com/v1beta/models/${normalized}:generateContent?key=${config.apiKey}`,
+        {
+          contents: [
+            {
+              role: "user",
+              parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }]
+            }
+          ]
+        },
+        { headers: { "Content-Type": "application/json" } }
+      )
+      return (
+        response.data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ||
+        "No answer generated."
+      )
+    }
+
+    const candidateModels: string[] = []
+    if (config.solutionModel) {
+      candidateModels.push(config.solutionModel)
+    }
+    try {
+      const listRes = await axios.get(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${config.apiKey}`
+      )
+      const available: string[] = (listRes.data.models || [])
+        .filter((m: any) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          typeof m.name === "string" &&
+          m.name.includes("gemini")
+        )
+        .map((m: any) => m.name.replace(/^models\//, ""))
+        .sort((a: string, b: string) => {
+          // Prefer stable flash models over preview/omni/experimental models (free-tier friendly)
+          const score = (name: string) => {
+            let s = 0
+            if (!name.includes("flash")) s += 10
+            if (name.includes("omni") || name.includes("image") || name.includes("audio") || name.includes("tts")) s += 20
+            if (name.includes("preview") || name.includes("exp")) s += 5
+            return s
+          }
+          const diff = score(a) - score(b)
+          if (diff !== 0) return diff
+          return b.localeCompare(a)
+        })
+      for (const m of available) {
+        if (!candidateModels.includes(m)) {
+          candidateModels.push(m)
+        }
+      }
+    } catch (listErr: any) {
+      console.warn("[AudioHelper] ListModels failed:", listErr.message)
+      for (const fallback of ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-pro"]) {
+        if (!candidateModels.includes(fallback)) {
+          candidateModels.push(fallback)
+        }
+      }
+    }
+
+    let lastError = "No Gemini models available for generateContent"
+    for (const model of candidateModels.slice(0, 10)) {
+      try {
+        return await tryGeminiModel(model)
+      } catch (err: any) {
+        const status = err.response?.status
+        const apiMsg = err.response?.data?.error?.message || err.message
+        lastError = `Gemini API error (${model}): ${apiMsg}`
+        console.warn(`[AudioHelper] ${lastError}`)
+        // Try next model on 404 (not found), 429 (quota/free-tier limit: 0), or unsupported errors
+        if (
+          status !== 404 &&
+          status !== 429 &&
+          !/not found|not supported|deprecated|quota|exceeded|rate limit/i.test(apiMsg)
+        ) {
+          break
+        }
+      }
+    }
+    throw new Error(lastError)
+  }
+}
+
+export const audioHelper = new AudioHelper()
