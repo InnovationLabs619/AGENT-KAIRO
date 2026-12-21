@@ -381,9 +381,27 @@ export function initializeIpcHandlers(deps: IIpcHandlerDeps): void {
 
   ipcMain.handle(
     "generate-live-answer",
-    async (_, { question, context }: { question: string; context?: string }) => {
+    async (
+      _,
+      {
+        question,
+        context,
+        jobDescription,
+        resume
+      }: {
+        question: string
+        context?: string
+        jobDescription?: string
+        resume?: string
+      }
+    ) => {
       try {
-        const answer = await audioHelper.generateLiveAnswer(question, context)
+        const answer = await audioHelper.generateLiveAnswer(
+          question,
+          context,
+          jobDescription,
+          resume
+        )
         return { success: true, answer }
       } catch (error: any) {
         return { success: false, error: error.message || "Failed to generate live answer" }

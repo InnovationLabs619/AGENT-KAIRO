@@ -243,14 +243,32 @@ const electronAPI = {
   stopLiveAudio: () => ipcRenderer.invoke("stop-live-audio"),
   transcribeAudioChunk: (data: { base64Audio: string; mimeType?: string }) =>
     ipcRenderer.invoke("transcribe-audio-chunk", data),
-  generateLiveAnswer: (data: { question: string; context?: string }) =>
-    ipcRenderer.invoke("generate-live-answer", data),
+  generateLiveAnswer: (data: {
+    question: string
+    context?: string
+    jobDescription?: string
+    resume?: string
+  }) => ipcRenderer.invoke("generate-live-answer", data),
   onLiveAudioStatus: (callback: (status: { state: string; message?: string }) => void) => {
     const subscription = (_event: any, status: { state: string; message?: string }) =>
       callback(status)
     ipcRenderer.on("live-audio-status", subscription)
     return () => {
       ipcRenderer.removeListener("live-audio-status", subscription)
+    }
+  },
+  onToggleLiveAudio: (callback: () => void) => {
+    const subscription = () => callback()
+    ipcRenderer.on("toggle-live-audio", subscription)
+    return () => {
+      ipcRenderer.removeListener("toggle-live-audio", subscription)
+    }
+  },
+  onTriggerLiveAnswer: (callback: () => void) => {
+    const subscription = () => callback()
+    ipcRenderer.on("trigger-live-answer", subscription)
+    return () => {
+      ipcRenderer.removeListener("trigger-live-answer", subscription)
     }
   }
 }

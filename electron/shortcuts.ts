@@ -158,6 +158,23 @@ export class ShortcutsHelper {
         mainWindow.webContents.send("delete-last-screenshot")
       }
     })
+
+    // Live Audio hotkeys
+    globalShortcut.register("CommandOrControl+Shift+A", () => {
+      console.log("Command/Ctrl + Shift + A pressed. Toggling Live Audio.")
+      const mainWindow = this.deps.getMainWindow()
+      if (mainWindow) {
+        mainWindow.webContents.send("toggle-live-audio")
+      }
+    })
+
+    globalShortcut.register("CommandOrControl+Shift+Return", () => {
+      console.log("Command/Ctrl + Shift + Enter pressed. Triggering Live Answer.")
+      const mainWindow = this.deps.getMainWindow()
+      if (mainWindow) {
+        mainWindow.webContents.send("trigger-live-answer")
+      }
+    })
     
     // Unregister shortcuts when quitting
     app.on("will-quit", () => {

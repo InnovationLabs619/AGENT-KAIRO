@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from "react"
-import { Mic, MicOff, MonitorSpeaker, Sparkles, Trash2, Loader2 } from "lucide-react"
+import {
+  Mic,
+  MicOff,
+  MonitorSpeaker,
+  Sparkles,
+  Trash2,
+  Loader2,
+  FileText,
+  ChevronDown,
+  ChevronUp
+} from "lucide-react"
 import { useToast } from "../contexts/toast"
 
 type AudioSource = "mic" | "system"
@@ -22,6 +32,9 @@ interface LiveAudioProps {
   setView: (view: "queue" | "solutions" | "debug" | "live-audio") => void
 }
 
+const JD_STORAGE_KEY = "live_audio_job_description"
+const RESUME_STORAGE_KEY = "live_audio_resume"
+
 const cleanAnswerText = (text: string): string =>
   text
     .replace(/\*\*/g, "")
@@ -31,6 +44,25 @@ const cleanAnswerText = (text: string): string =>
     .replace(/`/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
+
+const isCompleteQuestion = (rawText: string): boolean => {
+  const text = rawText.trim()
+  if (!text) return false
+  const words = text.split(/\s+/).filter(Boolean)
+  if (words.length < 4) return false
+
+  // Explicit question mark at the end
+  if (text.endsWith("?")) return true
+
+  // Strong question/prompt phrasing with sufficient length and sentence-ending punctuation
+  const questionStart =
+    /^(what|how|why|when|where|which|who|can you|could you|would you|should|do you|did you|have you|are you|is there|explain|describe|tell me|walk me through|compare|difference|give me|write)/i
+  if (questionStart.test(text) && words.length >= 6 && /[.?!]$/.test(text)) {
+    return true
+  }
+
+  return false
+}
 
 const blobToBase64 = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -45,19 +77,41 @@ const blobToBase64 = (blob: Blob): Promise<string> =>
 
 const LiveAudio: React.FC<LiveAudioProps> = () => {
   const { showToast } = useToast()
-  const [source, setSource] = useState<AudioSource>("mic")
+  const [source, setSource] = useState<AudioSource>("system")
   const [isListening, setIsListening] = useState(false)
   const [autoAnswer, setAutoAnswer] = useState(true)
   const [whisperStatus, setWhisperStatus] = useState<string>("Idle (faster-whisper)")
   const [isTranscribing, setIsTranscribing] = useState(false)
   const [isAnswering, setIsAnswering] = useState(false)
+  const [pendingBuffer, setPendingBuffer] = useState<string>("")
   const [transcripts, setTranscripts] = useState<TranscriptEntry[]>([])
   const [answers, setAnswers] = useState<AnswerEntry[]>([])
+
+  // JD & Resume context (persisted in localStorage)
+  const [showContext, setShowContext] = useState(false)
+  const [jobDescription, setJobDescription] = useState<string>(() => {
+    try {
+      return localStorage.getItem(JD_STORAGE_KEY) || ""
+    } catch {
+      return ""
+    }
+  })
+  const [resume, setResume] = useState<string>(() => {
+    try {
+      return localStorage.getItem(RESUME_STORAGE_KEY) || ""
+    } catch {
+      return ""
+    }
+  })
 
   const streamRef = useRef<MediaStream | null>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const isListeningRef = useRef(false)
   const autoAnswerRef = useRef(true)
+  const pendingBufferRef = useRef<string>("")
+  const pendingSourceRef = useRef<AudioSource>("system")
+  const jdRef = useRef<string>(jobDescription)
+  const resumeRef = useRef<string>(resume)
   const transcriptsRef = useRef<TranscriptEntry[]>([])
   const transcriptEndRef = useRef<HTMLDivElement>(null)
   const answersEndRef = useRef<HTMLDivElement>(null)
@@ -65,6 +119,24 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
   useEffect(() => {
     autoAnswerRef.current = autoAnswer
   }, [autoAnswer])
+
+  useEffect(() => {
+    jdRef.current = jobDescription
+    try {
+      localStorage.setItem(JD_STORAGE_KEY, jobDescription)
+    } catch {
+      // ignore storage errors
+    }
+  }, [jobDescription])
+
+  useEffect(() => {
+    resumeRef.current = resume
+    try {
+      localStorage.setItem(RESUME_STORAGE_KEY, resume)
+    } catch {
+      // ignore storage errors
+    }
+  }, [resume])
 
   useEffect(() => {
     transcriptsRef.current = transcripts
@@ -76,12 +148,24 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
   }, [answers])
 
   useEffect(() => {
-    const cleanup = window.electronAPI.onLiveAudioStatus((status) => {
+    const cleanupStatus = window.electronAPI.onLiveAudioStatus((status) => {
       if (status.message) setWhisperStatus(status.message)
       else setWhisperStatus(status.state)
     })
+    const cleanupToggle = window.electronAPI.onToggleLiveAudio(() => {
+      if (isListeningRef.current) {
+        stopListening()
+      } else {
+        startListening()
+      }
+    })
+    const cleanupAnswer = window.electronAPI.onTriggerLiveAnswer(() => {
+      handleAnswerNow()
+    })
     return () => {
-      cleanup()
+      cleanupStatus()
+      cleanupToggle()
+      cleanupAnswer()
       stopListening()
     }
   }, [])
@@ -91,13 +175,15 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
     setIsAnswering(true)
     try {
       const context = transcriptsRef.current
-        .slice(-6)
+        .slice(-4)
         .map((t) => `[${t.source === "mic" ? "Mic" : "System"}] ${t.text}`)
         .join("\n")
 
       const res = await window.electronAPI.generateLiveAnswer({
         question: questionText,
-        context
+        context,
+        jobDescription: jdRef.current,
+        resume: resumeRef.current
       })
       if (!res.success || !res.answer) {
         showToast("Answer Error", res.error || "Failed to generate answer", "error")
@@ -120,6 +206,30 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
       showToast("Answer Error", err.message || "Unexpected error", "error")
     } finally {
       setIsAnswering(false)
+    }
+  }
+
+  const flushPendingBuffer = (activeSource: AudioSource, triggerAutoAnswer: boolean) => {
+    const finalText = pendingBufferRef.current.trim()
+    if (!finalText) return
+
+    pendingBufferRef.current = ""
+    setPendingBuffer("")
+
+    const entry: TranscriptEntry = {
+      id: `${Date.now()}-${Math.random()}`,
+      text: finalText,
+      source: activeSource,
+      timestamp: new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      })
+    }
+    setTranscripts((prev) => [...prev, entry])
+
+    if (triggerAutoAnswer && autoAnswerRef.current) {
+      generateAnswer(finalText)
     }
   }
 
@@ -150,23 +260,28 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
               base64Audio,
               mimeType
             })
-            if (res.success && res.text && res.text.trim()) {
-              const text = res.text.trim()
-              const entry: TranscriptEntry = {
-                id: `${Date.now()}-${Math.random()}`,
-                text,
-                source: activeSource,
-                timestamp: new Date().toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  second: "2-digit"
-                })
+            if (res.success) {
+              const chunkText = (res.text || "").trim()
+              if (chunkText) {
+                pendingSourceRef.current = activeSource
+                const combined = pendingBufferRef.current
+                  ? `${pendingBufferRef.current} ${chunkText}`
+                  : chunkText
+                pendingBufferRef.current = combined
+                setPendingBuffer(combined)
+
+                // Commit immediately when a complete question is detected
+                if (isCompleteQuestion(combined)) {
+                  flushPendingBuffer(activeSource, true)
+                }
+              } else if (pendingBufferRef.current.trim()) {
+                // Silence/pause detected after speech — treat buffered text as complete
+                const wordCount = pendingBufferRef.current.trim().split(/\s+/).length
+                if (wordCount >= 4) {
+                  flushPendingBuffer(pendingSourceRef.current, true)
+                }
               }
-              setTranscripts((prev) => [...prev, entry])
-              if (autoAnswerRef.current) {
-                generateAnswer(text)
-              }
-            } else if (!res.success && res.error) {
+            } else if (res.error) {
               showToast("Transcription Error", res.error, "error")
             }
           } catch (err: any) {
@@ -208,7 +323,6 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
           audio: true,
           video: true
         })
-        // Stop video tracks; we only need audio
         displayStream.getVideoTracks().forEach((t) => t.stop())
         if (displayStream.getAudioTracks().length === 0) {
           showToast(
@@ -246,18 +360,28 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
   }
 
   const handleAnswerNow = () => {
-    const latest = transcriptsRef.current.slice(-3).map((t) => t.text).join(" ")
+    if (pendingBufferRef.current.trim()) {
+      const text = pendingBufferRef.current.trim()
+      flushPendingBuffer(pendingSourceRef.current, false)
+      generateAnswer(text)
+      return
+    }
+    const latest = transcriptsRef.current.slice(-1)[0]?.text || ""
     if (!latest.trim()) {
-      showToast("No Transcript", "Speak or wait for audio to be transcribed first.", "neutral")
+      showToast("No Question Yet", "Wait for a question to be transcribed first.", "neutral")
       return
     }
     generateAnswer(latest)
   }
 
   const handleClear = () => {
+    pendingBufferRef.current = ""
+    setPendingBuffer("")
     setTranscripts([])
     setAnswers([])
   }
+
+  const hasContext = Boolean(jobDescription.trim() || resume.trim())
 
   return (
     <div className="p-3 text-white space-y-3 bg-black/75 rounded-lg border border-white/10">
@@ -285,6 +409,24 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
             } disabled:opacity-50`}
           >
             <MonitorSpeaker className="w-3.5 h-3.5" /> System Audio
+          </button>
+
+          <button
+            onClick={() => setShowContext((prev) => !prev)}
+            className={`px-2.5 py-1 rounded text-xs flex items-center gap-1 transition ${
+              hasContext
+                ? "bg-purple-600/80 text-white"
+                : "bg-white/10 text-white/70 hover:bg-white/20"
+            }`}
+            title="Add Job Description and Resume context"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            JD & Resume
+            {showContext ? (
+              <ChevronUp className="w-3 h-3" />
+            ) : (
+              <ChevronDown className="w-3 h-3" />
+            )}
           </button>
         </div>
 
@@ -317,7 +459,7 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
 
           <button
             onClick={handleAnswerNow}
-            disabled={isAnswering || transcripts.length === 0}
+            disabled={isAnswering || (transcripts.length === 0 && !pendingBuffer.trim())}
             className="px-2.5 py-1 rounded text-xs bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white flex items-center gap-1"
           >
             {isAnswering ? (
@@ -338,13 +480,46 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
         </div>
       </div>
 
+      {/* Collapsible JD & Resume Context Panel */}
+      {showContext && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 p-2.5 bg-black/50 border border-purple-500/30 rounded">
+          <div className="space-y-1">
+            <label className="text-[11px] uppercase tracking-wider text-purple-300 font-semibold">
+              Job Description (JD)
+            </label>
+            <textarea
+              value={jobDescription}
+              onChange={(e) => setJobDescription(e.target.value)}
+              placeholder="Paste the job description here so answers align with the role..."
+              rows={4}
+              className="w-full rounded bg-black/60 border border-white/15 p-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-purple-400 resize-y"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[11px] uppercase tracking-wider text-purple-300 font-semibold">
+              Resume / Experience
+            </label>
+            <textarea
+              value={resume}
+              onChange={(e) => setResume(e.target.value)}
+              placeholder="Paste your resume summary, skills, or projects here..."
+              rows={4}
+              className="w-full rounded bg-black/60 border border-white/15 p-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-purple-400 resize-y"
+            />
+          </div>
+        </div>
+      )}
+
       {/* Status line */}
       <div className="flex items-center justify-between text-[11px] text-white/60">
-        <span>{whisperStatus}</span>
+        <span>
+          {whisperStatus}
+          {hasContext ? " • JD/Resume loaded" : ""}
+        </span>
         <span className="flex items-center gap-2">
           {isTranscribing && (
             <span className="text-amber-300 flex items-center gap-1">
-              <Loader2 className="w-3 h-3 animate-spin" /> Transcribing...
+              <Loader2 className="w-3 h-3 animate-spin" /> Listening...
             </span>
           )}
           {isAnswering && (
@@ -355,15 +530,23 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
         </span>
       </div>
 
-      {/* Split panes: Live Transcript & Live Answers */}
+      {/* Live buffering preview for the current incomplete question */}
+      {pendingBuffer && (
+        <div className="text-xs bg-amber-950/30 border border-amber-500/30 rounded px-2.5 py-1.5 text-amber-200/90">
+          <span className="font-semibold text-amber-300">Buffering question: </span>
+          {pendingBuffer}
+        </div>
+      )}
+
+      {/* Split panes: Complete Questions & Live Answers */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="bg-black/50 border border-white/10 rounded p-2.5 max-h-72 overflow-y-auto space-y-2">
           <div className="text-[11px] uppercase tracking-wider text-white/50 font-semibold">
-            Live Transcript
+            Questions
           </div>
           {transcripts.length === 0 ? (
             <p className="text-xs text-white/40 italic">
-              Click &quot;Start Listening&quot; to begin transcribing with faster-whisper.
+              Complete questions will appear here once asked (after a &quot;?&quot; or brief pause).
             </p>
           ) : (
             transcripts.map((t) => (
@@ -385,7 +568,7 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
           </div>
           {answers.length === 0 ? (
             <p className="text-xs text-white/40 italic">
-              AI answers will appear here automatically (or click &quot;Answer Now&quot;).
+              Answers will appear here automatically after each complete question.
             </p>
           ) : (
             answers.map((a) => (
@@ -394,7 +577,7 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
                 className="text-xs bg-indigo-950/40 border border-indigo-500/20 rounded p-2 space-y-1"
               >
                 <div className="flex items-center justify-between text-[10px] text-indigo-200/70">
-                  <span className="truncate max-w-[75%]">{a.question}</span>
+                  <span className="font-semibold uppercase tracking-wider">Answer</span>
                   <span>{a.timestamp}</span>
                 </div>
                 <pre className="whitespace-pre-wrap font-sans text-white/90 leading-relaxed">

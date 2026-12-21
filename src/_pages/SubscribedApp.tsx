@@ -130,6 +130,9 @@ const SubscribedApp: React.FC<SubscribedAppProps> = ({
       }),
       window.electronAPI.onSolutionError((error: string) => {
         showToast("Error", error, "error")
+      }),
+      window.electronAPI.onToggleLiveAudio(() => {
+        setView("live-audio")
       })
     ]
     return () => cleanupFunctions.forEach((fn) => fn())

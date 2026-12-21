@@ -160,7 +160,12 @@ export class AudioHelper {
     })
   }
 
-  public async generateLiveAnswer(question: string, context?: string): Promise<string> {
+  public async generateLiveAnswer(
+    question: string,
+    context?: string,
+    jobDescription?: string,
+    resume?: string
+  ): Promise<string> {
     const config = configHelper.loadConfig()
     if (!config.apiKey) {
       throw new Error("API key not configured. Please add your API key in Settings.")
@@ -168,14 +173,25 @@ export class AudioHelper {
 
     const systemPrompt =
       `You are a concise, real-time interview assistant. ` +
+      `NEVER repeat, restate, echo, or paraphrase the question. Start immediately with the actual answer. ` +
       `Answer in short, clear, easy-to-read bullet points (use simple "- " bullets). ` +
       `Do NOT use any markdown formatting or unwanted symbols: no **, no ###, no | tables, no --- dividers, no backticks. ` +
-      `Start with a 1-sentence direct summary, then give 4 to 6 short key points in plain English. ` +
+      `Give 4 to 6 short, direct, actionable points that directly answer what was asked. ` +
+      `If a Resume and/or Job Description (JD) are provided, tailor the answer specifically to the candidate's experience and the role requirements. ` +
       `Preferred coding language (only if code is asked): ${config.language || "python"}.`
 
-    const userPrompt = context
-      ? `Recent context:\n${context}\n\nLatest question/statement:\n${question}`
-      : `Interview question/statement:\n${question}`
+    const parts: string[] = []
+    if (jobDescription?.trim()) {
+      parts.push(`Job Description (JD):\n${jobDescription.trim()}`)
+    }
+    if (resume?.trim()) {
+      parts.push(`Candidate Resume / Experience:\n${resume.trim()}`)
+    }
+    if (context?.trim()) {
+      parts.push(`Recent context:\n${context.trim()}`)
+    }
+    parts.push(`Complete interview question:\n${question.trim()}`)
+    const userPrompt = parts.join("\n\n")
 
     if (config.apiProvider === "openai") {
       const response = await axios.post(

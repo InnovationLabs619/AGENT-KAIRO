@@ -72,10 +72,14 @@ export interface ElectronAPI {
   generateLiveAnswer: (data: {
     question: string
     context?: string
+    jobDescription?: string
+    resume?: string
   }) => Promise<{ success: boolean; answer?: string; error?: string }>
   onLiveAudioStatus: (
     callback: (status: { state: string; message?: string }) => void
   ) => () => void
+  onToggleLiveAudio: (callback: () => void) => () => void
+  onTriggerLiveAnswer: (callback: () => void) => () => void
 }
 
 declare global {
