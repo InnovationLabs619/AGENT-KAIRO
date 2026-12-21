@@ -1,5 +1,5 @@
 {
-  "name": "interview-coder-v1",
+  "name": "agent-kiro",
   "version": "1.0.19",
   "main": "./dist-electron/main.js",
   "scripts": {
@@ -15,8 +15,8 @@
     "package-win": "npm run build && electron-builder build --win"
   },
   "build": {
-    "appId": "com.chunginlee.interviewcoder",
-    "productName": "Interview Coder",
+    "appId": "com.innovationlabs619.agentkiro",
+    "productName": "Agent Kiro",
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
@@ -57,9 +57,9 @@
       "identity": "Developer ID Application",
       "notarize": true,
       "protocols": {
-        "name": "interview-coder-protocol",
+        "name": "agent-kiro-protocol",
         "schemes": [
-          "interview-coder"
+          "agent-kiro"
         ]
       }
     },
@@ -70,9 +70,9 @@
       "icon": "assets/icons/win/icon.ico",
       "artifactName": "${productName}-Windows-${version}.${ext}",
       "protocols": {
-        "name": "interview-coder-protocol",
+        "name": "agent-kiro-protocol",
         "schemes": [
-          "interview-coder"
+          "agent-kiro"
         ]
       }
     },
@@ -83,17 +83,17 @@
       "icon": "assets/icons/png/icon-256x256.png",
       "artifactName": "${productName}-Linux-${version}.${ext}",
       "protocols": {
-        "name": "interview-coder-protocol",
+        "name": "agent-kiro-protocol",
         "schemes": [
-          "interview-coder"
+          "agent-kiro"
         ]
       }
     },
     "publish": [
       {
         "provider": "github",
-        "owner": "ibttf",
-        "repo": "interview-coder",
+        "owner": "InnovationLabs619",
+        "repo": "AGENT-KAIRO",
         "private": false,
         "releaseType": "release"
       }
@@ -118,7 +118,7 @@
     "technical interview",
     "tool"
   ],
-  "author": "Interview Coder Contributors",
+  "author": "Agent Kiro Contributors",
   "license": "AGPL-3.0-or-later",
   "description": "An invisible desktop application to help you pass your technical interviews.",
   "dependencies": {
