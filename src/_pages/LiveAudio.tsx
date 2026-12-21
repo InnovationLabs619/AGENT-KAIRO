@@ -376,7 +376,11 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
     }
     const latest = transcriptsRef.current.slice(-1)[0]?.text || ""
     if (!latest.trim()) {
-      showToast("No Question Yet", "Wait for a question to be transcribed first.", "neutral")
+      if (includeScreenRef.current) {
+        generateAnswer("Read the question or problem visible on the screen and give a direct, clear answer.")
+        return
+      }
+      showToast("No Question Yet", "Wait for a question to be transcribed or turn on Share Screen.", "neutral")
       return
     }
     generateAnswer(latest)
@@ -480,7 +484,7 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
 
           <button
             onClick={handleAnswerNow}
-            disabled={isAnswering || (transcripts.length === 0 && !pendingBuffer.trim())}
+            disabled={isAnswering || (transcripts.length === 0 && !pendingBuffer.trim() && !includeScreen)}
             className="px-2.5 py-1 rounded text-xs bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white flex items-center gap-1"
           >
             {isAnswering ? (

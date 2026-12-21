@@ -19,6 +19,7 @@ export class AudioHelper {
   private pending = new Map<string, PendingRequest>()
   private counter = 0
   private lastWorkingGeminiModel: string | null = null
+  private cachedGeminiModels: string[] | null = null
 
   private getWorkerScriptPath(): string {
     const candidates = [
@@ -286,9 +287,13 @@ export class AudioHelper {
               role: "user",
               parts: userParts
             }
-          ]
+          ],
+          generationConfig: {
+            maxOutputTokens: 350,
+            temperature: 0.2
+          }
         },
-        { headers: { "Content-Type": "application/json" } }
+        { headers: { "Content-Type": "application/json" }, timeout: 15000 }
       )
       return (
         response.data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ||
@@ -305,41 +310,51 @@ export class AudioHelper {
         candidateModels.push(config.solutionModel)
       }
     }
-    try {
-      const listRes = await axios.get(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${config.apiKey}`
-      )
-      const available: string[] = (listRes.data.models || [])
-        .filter((m: any) =>
-          Array.isArray(m.supportedGenerationMethods) &&
-          m.supportedGenerationMethods.includes("generateContent") &&
-          typeof m.name === "string" &&
-          m.name.includes("gemini")
-        )
-        .map((m: any) => m.name.replace(/^models\//, ""))
-        .sort((a: string, b: string) => {
-          // Prefer stable flash models over preview/omni/experimental models (free-tier friendly)
-          const score = (name: string) => {
-            let s = 0
-            if (!name.includes("flash")) s += 10
-            if (name.includes("omni") || name.includes("image") || name.includes("audio") || name.includes("tts")) s += 20
-            if (name.includes("preview") || name.includes("exp")) s += 5
-            return s
-          }
-          const diff = score(a) - score(b)
-          if (diff !== 0) return diff
-          return b.localeCompare(a)
-        })
-      for (const m of available) {
+    if (this.cachedGeminiModels && this.cachedGeminiModels.length > 0) {
+      for (const m of this.cachedGeminiModels) {
         if (!candidateModels.includes(m)) {
           candidateModels.push(m)
         }
       }
-    } catch (listErr: any) {
-      console.warn("[AudioHelper] ListModels failed:", listErr.message)
-      for (const fallback of ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-pro"]) {
-        if (!candidateModels.includes(fallback)) {
-          candidateModels.push(fallback)
+    } else {
+      try {
+        const listRes = await axios.get(
+          `https://generativelanguage.googleapis.com/v1beta/models?key=${config.apiKey}`,
+          { timeout: 8000 }
+        )
+        const available: string[] = (listRes.data.models || [])
+          .filter((m: any) =>
+            Array.isArray(m.supportedGenerationMethods) &&
+            m.supportedGenerationMethods.includes("generateContent") &&
+            typeof m.name === "string" &&
+            m.name.includes("gemini")
+          )
+          .map((m: any) => m.name.replace(/^models\//, ""))
+          .sort((a: string, b: string) => {
+            // Prefer stable flash models over preview/omni/experimental models (free-tier friendly)
+            const score = (name: string) => {
+              let s = 0
+              if (!name.includes("flash")) s += 10
+              if (name.includes("omni") || name.includes("image") || name.includes("audio") || name.includes("tts")) s += 20
+              if (name.includes("preview") || name.includes("exp")) s += 5
+              return s
+            }
+            const diff = score(a) - score(b)
+            if (diff !== 0) return diff
+            return b.localeCompare(a)
+          })
+        this.cachedGeminiModels = available
+        for (const m of available) {
+          if (!candidateModels.includes(m)) {
+            candidateModels.push(m)
+          }
+        }
+      } catch (listErr: any) {
+        console.warn("[AudioHelper] ListModels failed:", listErr.message)
+        for (const fallback of ["gemini-2.5-flash", "gemini-2.5-pro"]) {
+          if (!candidateModels.includes(fallback)) {
+            candidateModels.push(fallback)
+          }
         }
       }
     }
