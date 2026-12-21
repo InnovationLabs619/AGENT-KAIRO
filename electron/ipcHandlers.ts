@@ -387,12 +387,14 @@ export function initializeIpcHandlers(deps: IIpcHandlerDeps): void {
         question,
         context,
         jobDescription,
-        resume
+        resume,
+        includeScreen
       }: {
         question: string
         context?: string
         jobDescription?: string
         resume?: string
+        includeScreen?: boolean
       }
     ) => {
       try {
@@ -400,7 +402,8 @@ export function initializeIpcHandlers(deps: IIpcHandlerDeps): void {
           question,
           context,
           jobDescription,
-          resume
+          resume,
+          includeScreen
         )
         return { success: true, answer }
       } catch (error: any) {

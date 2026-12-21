@@ -74,6 +74,7 @@ export interface ElectronAPI {
     context?: string
     jobDescription?: string
     resume?: string
+    includeScreen?: boolean
   }) => Promise<{ success: boolean; answer?: string; error?: string }>
   onLiveAudioStatus: (
     callback: (status: { state: string; message?: string }) => void

@@ -3,6 +3,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import readline from "node:readline"
+import { desktopCapturer } from "electron"
 import axios from "axios"
 import { configHelper } from "./ConfigHelper"
 
@@ -17,11 +18,19 @@ export class AudioHelper {
   private readyPromise: Promise<void> | null = null
   private pending = new Map<string, PendingRequest>()
   private counter = 0
+  private lastWorkingGeminiModel: string | null = null
 
   private getWorkerScriptPath(): string {
-    const devPath = path.join(process.cwd(), "electron", "whisper_worker.py")
-    if (fs.existsSync(devPath)) return devPath
-    return path.join(__dirname, "..", "electron", "whisper_worker.py")
+    const candidates = [
+      path.join(process.cwd(), "electron", "whisper_worker.py"),
+      path.join(__dirname, "..", "electron", "whisper_worker.py"),
+      path.join(process.resourcesPath || "", "electron", "whisper_worker.py"),
+      path.join(process.resourcesPath || "", "app.asar.unpacked", "electron", "whisper_worker.py")
+    ]
+    for (const candidate of candidates) {
+      if (candidate && fs.existsSync(candidate)) return candidate
+    }
+    return candidates[0]
   }
 
   public async startWorker(onStatus?: (status: { state: string; message?: string }) => void): Promise<void> {
@@ -36,6 +45,7 @@ export class AudioHelper {
     onStatus?.({ state: "loading", message: "Loading faster-whisper model..." })
 
     const scriptPath = this.getWorkerScriptPath()
+    console.log("[AudioHelper] Starting faster-whisper worker:", scriptPath)
     if (!fs.existsSync(scriptPath)) {
       throw new Error(`Whisper worker script not found at ${scriptPath}`)
     }
@@ -160,15 +170,36 @@ export class AudioHelper {
     })
   }
 
+  private async captureScreenBase64(): Promise<string | null> {
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ["screen"],
+        thumbnailSize: { width: 1280, height: 720 }
+      })
+      if (!sources.length) return null
+      const jpeg = sources[0].thumbnail.toJPEG(75)
+      return jpeg.toString("base64")
+    } catch (err) {
+      console.warn("[AudioHelper] Screen capture failed:", err)
+      return null
+    }
+  }
+
   public async generateLiveAnswer(
     question: string,
     context?: string,
     jobDescription?: string,
-    resume?: string
+    resume?: string,
+    includeScreen?: boolean
   ): Promise<string> {
     const config = configHelper.loadConfig()
     if (!config.apiKey) {
       throw new Error("API key not configured. Please add your API key in Settings.")
+    }
+
+    const screenBase64 = includeScreen ? await this.captureScreenBase64() : null
+    if (screenBase64) {
+      console.log("[AudioHelper] Attached live screen snapshot to answer request")
     }
 
     const systemPrompt =
@@ -238,13 +269,22 @@ export class AudioHelper {
     // Default: Gemini (dynamically discover available models if configured model fails)
     const tryGeminiModel = async (modelName: string): Promise<string> => {
       const normalized = modelName.replace(/^models\//, "")
+      const userParts: any[] = [{ text: `${systemPrompt}\n\n${userPrompt}` }]
+      if (screenBase64) {
+        userParts.push({
+          inline_data: {
+            mime_type: "image/jpeg",
+            data: screenBase64
+          }
+        })
+      }
       const response = await axios.post(
         `https://generativelanguage.googleapis.com/v1beta/models/${normalized}:generateContent?key=${config.apiKey}`,
         {
           contents: [
             {
               role: "user",
-              parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }]
+              parts: userParts
             }
           ]
         },
@@ -257,8 +297,13 @@ export class AudioHelper {
     }
 
     const candidateModels: string[] = []
-    if (config.solutionModel) {
-      candidateModels.push(config.solutionModel)
+    if (this.lastWorkingGeminiModel) {
+      candidateModels.push(this.lastWorkingGeminiModel)
+    }
+    if (config.solutionModel && config.solutionModel !== "gemini-2.0-flash") {
+      if (!candidateModels.includes(config.solutionModel)) {
+        candidateModels.push(config.solutionModel)
+      }
     }
     try {
       const listRes = await axios.get(
@@ -300,19 +345,28 @@ export class AudioHelper {
     }
 
     let lastError = "No Gemini models available for generateContent"
-    for (const model of candidateModels.slice(0, 10)) {
+    for (const model of candidateModels.slice(0, 12)) {
       try {
-        return await tryGeminiModel(model)
+        const answer = await tryGeminiModel(model)
+        this.lastWorkingGeminiModel = model
+        return answer
       } catch (err: any) {
         const status = err.response?.status
         const apiMsg = err.response?.data?.error?.message || err.message
         lastError = `Gemini API error (${model}): ${apiMsg}`
         console.warn(`[AudioHelper] ${lastError}`)
-        // Try next model on 404 (not found), 429 (quota/free-tier limit: 0), or unsupported errors
+        if (this.lastWorkingGeminiModel === model) {
+          this.lastWorkingGeminiModel = null
+        }
+        // Try next model on 404 (not found), 429 (quota), 500/503 (overloaded/high demand), or unsupported errors
         if (
           status !== 404 &&
           status !== 429 &&
-          !/not found|not supported|deprecated|quota|exceeded|rate limit/i.test(apiMsg)
+          status !== 500 &&
+          status !== 503 &&
+          !/not found|not supported|deprecated|no longer available|quota|exceeded|rate limit|high demand|overloaded|unavailable|try again later/i.test(
+            apiMsg
+          )
         ) {
           break
         }

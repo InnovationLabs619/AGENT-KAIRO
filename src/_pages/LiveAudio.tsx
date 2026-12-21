@@ -8,7 +8,8 @@ import {
   Loader2,
   FileText,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Monitor
 } from "lucide-react"
 import { useToast } from "../contexts/toast"
 
@@ -83,6 +84,7 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
   const [whisperStatus, setWhisperStatus] = useState<string>("Idle (faster-whisper)")
   const [isTranscribing, setIsTranscribing] = useState(false)
   const [isAnswering, setIsAnswering] = useState(false)
+  const [includeScreen, setIncludeScreen] = useState(false)
   const [pendingBuffer, setPendingBuffer] = useState<string>("")
   const [transcripts, setTranscripts] = useState<TranscriptEntry[]>([])
   const [answers, setAnswers] = useState<AnswerEntry[]>([])
@@ -108,6 +110,7 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
   const recorderRef = useRef<MediaRecorder | null>(null)
   const isListeningRef = useRef(false)
   const autoAnswerRef = useRef(true)
+  const includeScreenRef = useRef(false)
   const pendingBufferRef = useRef<string>("")
   const pendingSourceRef = useRef<AudioSource>("system")
   const jdRef = useRef<string>(jobDescription)
@@ -119,6 +122,10 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
   useEffect(() => {
     autoAnswerRef.current = autoAnswer
   }, [autoAnswer])
+
+  useEffect(() => {
+    includeScreenRef.current = includeScreen
+  }, [includeScreen])
 
   useEffect(() => {
     jdRef.current = jobDescription
@@ -183,7 +190,8 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
         question: questionText,
         context,
         jobDescription: jdRef.current,
-        resume: resumeRef.current
+        resume: resumeRef.current,
+        includeScreen: includeScreenRef.current
       })
       if (!res.success || !res.answer) {
         showToast("Answer Error", res.error || "Failed to generate answer", "error")
@@ -412,6 +420,19 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
           </button>
 
           <button
+            onClick={() => setIncludeScreen((prev) => !prev)}
+            className={`px-2.5 py-1 rounded text-xs flex items-center gap-1 transition ${
+              includeScreen
+                ? "bg-sky-600 text-white"
+                : "bg-white/10 text-white/70 hover:bg-white/20"
+            }`}
+            title="Attach a live screenshot when answering questions"
+          >
+            <Monitor className="w-3.5 h-3.5" />
+            {includeScreen ? "Screen On" : "Share Screen"}
+          </button>
+
+          <button
             onClick={() => setShowContext((prev) => !prev)}
             className={`px-2.5 py-1 rounded text-xs flex items-center gap-1 transition ${
               hasContext
@@ -514,6 +535,7 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
       <div className="flex items-center justify-between text-[11px] text-white/60">
         <span>
           {whisperStatus}
+          {includeScreen ? " • Screen sharing ON" : ""}
           {hasContext ? " • JD/Resume loaded" : ""}
         </span>
         <span className="flex items-center gap-2">
