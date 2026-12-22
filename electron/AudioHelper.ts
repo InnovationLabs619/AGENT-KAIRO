@@ -191,7 +191,8 @@ export class AudioHelper {
     context?: string,
     jobDescription?: string,
     resume?: string,
-    includeScreen?: boolean
+    includeScreen?: boolean,
+    codingMode?: boolean
   ): Promise<string> {
     const config = configHelper.loadConfig()
     if (!config.apiKey) {
@@ -203,12 +204,15 @@ export class AudioHelper {
       console.log("[AudioHelper] Attached live screen snapshot to answer request")
     }
 
-    const systemPrompt =
-      `You are a concise, real-time interview assistant. ` +
-      `NEVER repeat, restate, echo, or paraphrase the question. Start immediately with the actual answer. ` +
-      `If the question or shared screen is a coding problem, write a complete, accurate, bug-free, runnable solution in ${config.language || "python"} with clean indentation, followed by a brief 2-line approach summary and Time/Space complexity. Do NOT truncate the code. ` +
-      `If it is a theory or behavioral question, give 4 to 6 short, clear bullet points using simple "- " bullets with no markdown clutter (no **, no ###, no | tables, no --- dividers). ` +
-      `If a Resume and/or Job Description (JD) are provided, tailor the answer specifically to the candidate's experience and the role requirements.`
+    const systemPrompt = codingMode
+      ? `You are a concise, real-time coding interview assistant. ` +
+        `NEVER repeat, restate, echo, or paraphrase the question. Start immediately with the solution. ` +
+        `Write a complete, accurate, bug-free, runnable solution in ${config.language || "python"} with clean indentation, followed by a brief 2-line approach summary and Time/Space complexity. Do NOT truncate the code. ` +
+        `If a Resume and/or Job Description (JD) are provided, align the solution with the role requirements.`
+      : `You are a concise, real-time interview assistant. ` +
+        `NEVER repeat, restate, echo, or paraphrase the question. Start immediately with the explanation. ` +
+        `Do NOT write any code. Give ONLY a clear explanation in 4 to 6 short bullet points using simple "- " bullets with no markdown clutter (no **, no ###, no | tables, no --- dividers, no backticks). ` +
+        `If a Resume and/or Job Description (JD) are provided, tailor the explanation specifically to the candidate's experience and the role requirements.`
 
     const parts: string[] = []
     if (jobDescription?.trim()) {
@@ -287,7 +291,7 @@ export class AudioHelper {
             }
           ],
           generationConfig: {
-            maxOutputTokens: 1200,
+            maxOutputTokens: codingMode ? 1200 : 500,
             temperature: 0.2
           }
         },

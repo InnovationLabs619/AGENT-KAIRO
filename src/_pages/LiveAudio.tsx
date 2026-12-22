@@ -9,7 +9,8 @@ import {
   FileText,
   ChevronDown,
   ChevronUp,
-  Monitor
+  Monitor,
+  Code2
 } from "lucide-react"
 import { useToast } from "../contexts/toast"
 
@@ -84,6 +85,7 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
   const [isTranscribing, setIsTranscribing] = useState(false)
   const [isAnswering, setIsAnswering] = useState(false)
   const [includeScreen, setIncludeScreen] = useState(false)
+  const [codingMode, setCodingMode] = useState(false)
   const [pendingBuffer, setPendingBuffer] = useState<string>("")
   const [transcripts, setTranscripts] = useState<TranscriptEntry[]>([])
   const [answers, setAnswers] = useState<AnswerEntry[]>([])
@@ -110,6 +112,7 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
   const isListeningRef = useRef(false)
   const autoAnswerRef = useRef(true)
   const includeScreenRef = useRef(false)
+  const codingModeRef = useRef(false)
   const pendingBufferRef = useRef<string>("")
   const pendingSourceRef = useRef<AudioSource>("system")
   const jdRef = useRef<string>(jobDescription)
@@ -125,6 +128,10 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
   useEffect(() => {
     includeScreenRef.current = includeScreen
   }, [includeScreen])
+
+  useEffect(() => {
+    codingModeRef.current = codingMode
+  }, [codingMode])
 
   useEffect(() => {
     jdRef.current = jobDescription
@@ -190,7 +197,8 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
         context,
         jobDescription: jdRef.current,
         resume: resumeRef.current,
-        includeScreen: includeScreenRef.current
+        includeScreen: includeScreenRef.current,
+        codingMode: codingModeRef.current
       })
       if (!res.success || !res.answer) {
         showToast("Answer Error", res.error || "Failed to generate answer", "error")
@@ -436,6 +444,19 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
           </button>
 
           <button
+            onClick={() => setCodingMode((prev) => !prev)}
+            className={`px-2.5 py-1 rounded text-xs flex items-center gap-1 transition ${
+              codingMode
+                ? "bg-amber-600 text-white"
+                : "bg-white/10 text-white/70 hover:bg-white/20"
+            }`}
+            title="When ON, returns runnable code solutions. When OFF, returns explanation only."
+          >
+            <Code2 className="w-3.5 h-3.5" />
+            {codingMode ? "Coding ON" : "Coding Round"}
+          </button>
+
+          <button
             onClick={() => setShowContext((prev) => !prev)}
             className={`px-2.5 py-1 rounded text-xs flex items-center gap-1 transition ${
               hasContext
@@ -538,6 +559,7 @@ const LiveAudio: React.FC<LiveAudioProps> = () => {
       <div className="flex items-center justify-between text-[11px] text-white/60">
         <span>
           {whisperStatus}
+          {codingMode ? " • Coding mode ON" : " • Explanation only"}
           {includeScreen ? " • Screen sharing ON" : ""}
           {hasContext ? " • JD/Resume loaded" : ""}
         </span>

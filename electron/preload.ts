@@ -249,6 +249,7 @@ const electronAPI = {
     jobDescription?: string
     resume?: string
     includeScreen?: boolean
+    codingMode?: boolean
   }) => ipcRenderer.invoke("generate-live-answer", data),
   onLiveAudioStatus: (callback: (status: { state: string; message?: string }) => void) => {
     const subscription = (_event: any, status: { state: string; message?: string }) =>
