@@ -206,11 +206,9 @@ export class AudioHelper {
     const systemPrompt =
       `You are a concise, real-time interview assistant. ` +
       `NEVER repeat, restate, echo, or paraphrase the question. Start immediately with the actual answer. ` +
-      `Answer in short, clear, easy-to-read bullet points (use simple "- " bullets). ` +
-      `Do NOT use any markdown formatting or unwanted symbols: no **, no ###, no | tables, no --- dividers, no backticks. ` +
-      `Give 4 to 6 short, direct, actionable points that directly answer what was asked. ` +
-      `If a Resume and/or Job Description (JD) are provided, tailor the answer specifically to the candidate's experience and the role requirements. ` +
-      `Preferred coding language (only if code is asked): ${config.language || "python"}.`
+      `If the question or shared screen is a coding problem, write a complete, accurate, bug-free, runnable solution in ${config.language || "python"} with clean indentation, followed by a brief 2-line approach summary and Time/Space complexity. Do NOT truncate the code. ` +
+      `If it is a theory or behavioral question, give 4 to 6 short, clear bullet points using simple "- " bullets with no markdown clutter (no **, no ###, no | tables, no --- dividers). ` +
+      `If a Resume and/or Job Description (JD) are provided, tailor the answer specifically to the candidate's experience and the role requirements.`
 
     const parts: string[] = []
     if (jobDescription?.trim()) {
@@ -289,7 +287,7 @@ export class AudioHelper {
             }
           ],
           generationConfig: {
-            maxOutputTokens: 350,
+            maxOutputTokens: 1200,
             temperature: 0.2
           }
         },

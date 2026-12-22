@@ -68,19 +68,12 @@ export class ConfigHelper extends EventEmitter {
       }
       return model;
     } else if (provider === "gemini")  {
-      // Allow Gemini 2.5, 2.0, and 1.5 models
-      const allowedModels = [
-        'gemini-2.5-flash',
-        'gemini-2.5-pro',
-        'gemini-2.0-flash',
-        'gemini-1.5-pro',
-        'gemini-1.5-flash'
-      ];
-      if (!allowedModels.includes(model)) {
-        console.warn(`Invalid Gemini model specified: ${model}. Using default model: gemini-2.5-flash`);
-        return 'gemini-2.5-flash';
+      // Allow any valid gemini-* model so the latest Gemini releases work without restriction
+      if (model && model.startsWith("gemini-")) {
+        return model;
       }
-      return model;
+      console.warn(`Invalid Gemini model specified: ${model}. Using default model: gemini-2.5-flash`);
+      return 'gemini-2.5-flash';
     }  else if (provider === "anthropic") {
       // Only allow Claude models
       const allowedModels = ['claude-3-7-sonnet-20250219', 'claude-3-5-sonnet-20241022', 'claude-3-opus-20240229'];

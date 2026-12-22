@@ -50,14 +50,24 @@ const modelCategories: ModelCategory[] = [
     ],
     geminiModels: [
       {
-        id: "gemini-1.5-pro",
-        name: "Gemini 1.5 Pro",
-        description: "Best overall performance for problem extraction"
+        id: "gemini-3.8-flash",
+        name: "Gemini 3.8 Flash",
+        description: "Latest Gemini Flash — fastest for live interviews"
       },
       {
-        id: "gemini-2.0-flash",
-        name: "Gemini 2.0 Flash",
-        description: "Faster, more cost-effective option"
+        id: "gemini-2.5-flash",
+        name: "Gemini 2.5 Flash",
+        description: "Fast, reliable, and free-tier friendly"
+      },
+      {
+        id: "gemini-2.5-pro",
+        name: "Gemini 2.5 Pro",
+        description: "Best reasoning for complex problems"
+      },
+      {
+        id: "gemini-flash-latest",
+        name: "Gemini Flash Latest",
+        description: "Always uses the latest Flash release"
       }
     ],
     anthropicModels: [
@@ -96,14 +106,24 @@ const modelCategories: ModelCategory[] = [
     ],
     geminiModels: [
       {
-        id: "gemini-1.5-pro",
-        name: "Gemini 1.5 Pro",
-        description: "Strong overall performance for coding tasks"
+        id: "gemini-3.8-flash",
+        name: "Gemini 3.8 Flash",
+        description: "Latest Gemini Flash — fastest for coding solutions"
       },
       {
-        id: "gemini-2.0-flash",
-        name: "Gemini 2.0 Flash",
-        description: "Faster, more cost-effective option"
+        id: "gemini-2.5-flash",
+        name: "Gemini 2.5 Flash",
+        description: "Fast, reliable, and free-tier friendly"
+      },
+      {
+        id: "gemini-2.5-pro",
+        name: "Gemini 2.5 Pro",
+        description: "Strongest reasoning for complex coding tasks"
+      },
+      {
+        id: "gemini-flash-latest",
+        name: "Gemini Flash Latest",
+        description: "Always uses the latest Flash release"
       }
     ],
     anthropicModels: [
@@ -142,14 +162,24 @@ const modelCategories: ModelCategory[] = [
     ],
     geminiModels: [
       {
-        id: "gemini-1.5-pro",
-        name: "Gemini 1.5 Pro",
-        description: "Best for analyzing code and error messages"
+        id: "gemini-3.8-flash",
+        name: "Gemini 3.8 Flash",
+        description: "Latest Gemini Flash — fastest for debugging"
       },
       {
-        id: "gemini-2.0-flash",
-        name: "Gemini 2.0 Flash",
-        description: "Faster, more cost-effective option"
+        id: "gemini-2.5-flash",
+        name: "Gemini 2.5 Flash",
+        description: "Fast, reliable, and free-tier friendly"
+      },
+      {
+        id: "gemini-2.5-pro",
+        name: "Gemini 2.5 Pro",
+        description: "Best for analyzing complex code and errors"
+      },
+      {
+        id: "gemini-flash-latest",
+        name: "Gemini Flash Latest",
+        description: "Always uses the latest Flash release"
       }
     ],
     anthropicModels: [
@@ -244,9 +274,9 @@ export function SettingsDialog({ open: externalOpen, onOpenChange }: SettingsDia
       setSolutionModel("gpt-4o");
       setDebuggingModel("gpt-4o");
     } else if (provider === "gemini") {
-      setExtractionModel("gemini-1.5-pro");
-      setSolutionModel("gemini-1.5-pro");
-      setDebuggingModel("gemini-1.5-pro");
+      setExtractionModel("gemini-2.5-flash");
+      setSolutionModel("gemini-2.5-flash");
+      setDebuggingModel("gemini-2.5-flash");
     } else if (provider === "anthropic") {
       setExtractionModel("claude-3-7-sonnet-20250219");
       setSolutionModel("claude-3-7-sonnet-20250219");

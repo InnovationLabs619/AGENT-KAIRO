@@ -42,7 +42,6 @@ const cleanAnswerText = (text: string): string =>
     .replace(/^#{1,6}\s*/gm, "")
     .replace(/^[-*_]{3,}\s*$/gm, "")
     .replace(/^\s*\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/gm, "")
-    .replace(/`/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
 
