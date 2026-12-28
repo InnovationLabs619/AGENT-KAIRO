@@ -105,6 +105,10 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "electron/whisper_worker.py",
+        "to": "electron/whisper_worker.py"
       }
     ],
     "extraMetadata": {

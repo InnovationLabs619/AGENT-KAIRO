@@ -34,6 +34,56 @@ export class AudioHelper {
     return candidates[0]
   }
 
+  private async ensureFasterWhisperInstalled(
+    onStatus?: (status: { state: string; message?: string }) => void
+  ): Promise<void> {
+    const checkInstalled = () =>
+      new Promise<boolean>((resolve) => {
+        const proc = spawn("python", ["-c", "import faster_whisper"], {
+          stdio: "ignore"
+        })
+        proc.on("close", (code) => resolve(code === 0))
+        proc.on("error", () => resolve(false))
+      })
+
+    if (await checkInstalled()) return
+
+    onStatus?.({
+      state: "loading",
+      message: "Installing faster-whisper (first-time setup)..."
+    })
+    console.log("[AudioHelper] faster-whisper not found. Installing via pip...")
+
+    await new Promise<void>((resolve, reject) => {
+      const pip = spawn("python", ["-m", "pip", "install", "--quiet", "faster-whisper"], {
+        stdio: ["ignore", "pipe", "pipe"]
+      })
+      let stderr = ""
+      pip.stderr.on("data", (chunk) => {
+        stderr += chunk.toString()
+      })
+      pip.on("close", (code) => {
+        if (code === 0) {
+          console.log("[AudioHelper] faster-whisper installed successfully")
+          resolve()
+        } else {
+          reject(
+            new Error(
+              `Failed to auto-install faster-whisper (exit ${code}). Make sure Python is installed and on PATH. ${stderr.trim()}`
+            )
+          )
+        }
+      })
+      pip.on("error", (err) => {
+        reject(
+          new Error(
+            `Python not found. Please install Python 3.10+ to use Live Audio. (${err.message})`
+          )
+        )
+      })
+    })
+  }
+
   public async startWorker(onStatus?: (status: { state: string; message?: string }) => void): Promise<void> {
     if (this.worker && this.ready) {
       onStatus?.({ state: "ready", message: "faster-whisper is ready" })
@@ -42,6 +92,8 @@ export class AudioHelper {
     if (this.readyPromise) {
       return this.readyPromise
     }
+
+    await this.ensureFasterWhisperInstalled(onStatus)
 
     onStatus?.({ state: "loading", message: "Loading faster-whisper model..." })
 
